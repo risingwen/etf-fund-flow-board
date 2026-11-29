@@ -6,6 +6,8 @@
   let version = "", loading = false, lastArchiveDay = "";
   const same = (a, b) => JSON.stringify(a) === JSON.stringify(b);
 
+  class MissingComparisonDate extends Error {}
+
   async function fetchText(path) {
     const response = await fetch(path, {cache: "no-store", signal: AbortSignal.timeout(20000)});
     if (!response.ok) throw new Error("历史数据请求失败 " + response.status);
@@ -54,6 +56,10 @@
         broad.dates.at(-1) < window.__BROAD.dates.at(-1) || archive.calendar.at(-1) < lastArchiveDay) {
       throw new Error("收到较早的历史版本");
     }
+    const compareDate = document.getElementById("compareDate").value;
+    if (compareDate && !archive.days[compareDate]) {
+      throw new MissingComparisonDate("新归档缺少对比日 " + compareDate + "，已保留当前版本。可选择“不对比”后等待自动重试。");
+    }
     const selected = document.getElementById("minuteDate").value;
     if (selected !== "latest" && !archive.days[selected]) throw new Error("归档缺少所选日期");
   }
@@ -78,7 +84,7 @@
       const time = new Intl.DateTimeFormat("zh-CN", {timeZone: "Asia/Shanghai", hour: "2-digit", minute: "2-digit"}).format(new Date());
       status.textContent = "历史数据自动同步 · 每 60 秒检查 · 最近核对 " + time;
     } catch (error) {
-      status.textContent = "历史更新暂不可用，稍后自动重试";
+      status.textContent = error instanceof MissingComparisonDate ? error.message : "历史更新暂不可用，稍后自动重试";
       ETFBoard.archiveUnavailable();
       console.warn("历史数据更新失败", error);
     } finally {
