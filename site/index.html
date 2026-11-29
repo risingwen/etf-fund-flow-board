@@ -14,10 +14,10 @@
   <script defer src="./data.js"></script>
   <script defer src="./broad.js"></script>
   <script defer src="./quotes.js"></script>
-  <script defer src="./minute-history.js?v=20261115"></script>
+  <script defer src="./minute-history.js?v=20261129"></script>
   <script defer src="./app.js?v=20261115"></script>
   <script defer src="./broad-chart.js?v=20261115"></script>
-  <script defer src="./history-refresh.js?v=20261115"></script>
+  <script defer src="./history-refresh.js?v=20261129"></script>
   <script defer src="./verified-data.js?v=20261117"></script>
   <script defer src="./data-health.js?v=20261117"></script>
 </head>
@@ -47,6 +47,7 @@
       <section class="chart-wrap" id="minute-history" aria-labelledby="minuteTitle">
         <div class="section-head"><h3 id="minuteTitle">历史分钟对比</h3>
           <label class="date-control" for="minuteDate">交易日 <select id="minuteDate" disabled><option value="latest">跟随最新行情</option></select></label>
+          <label class="date-control" for="compareDate">对比日 <select id="compareDate" disabled><option value="">不对比</option></select></label>
         </div>
         <p id="minuteRange" class="sub">正在读取完整交易日…</p>
         <div class="chart" id="chartCum" role="img" aria-label="20 只 ETF 累计成交额（亿元）"></div>

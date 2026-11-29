@@ -31,6 +31,7 @@ globalThis.ETFMinuteHistory = (() => {
   function mount(chart, basket, times, snapshot) {
     const get = id => document.getElementById(id);
     const select = get("minuteDate");
+    const compare = get("compareDate");
     const status = get("minuteStatus");
     const range = get("minuteRange");
     const signal = get("tagS1");
@@ -51,7 +52,10 @@ globalThis.ETFMinuteHistory = (() => {
       const series = [line(date, values, "#ba4233", 2.4)];
       if (base.mean) series.push(line("前20日同时段均值", base.mean, "#24507e", 1.8, true));
       let overlay;
-      if (!follow && date < latestDate) {
+      const compareDate = compare.value;
+      if (compareDate && archive?.days[compareDate]) {
+        if (compareDate !== date) series.push(line("对比日 " + compareDate, archive.days[compareDate], "#148078", 1.8));
+      } else if (!follow && date < latestDate) {
         overlay = "最新 " + latestDate;
         series.push(line(overlay, archive?.days[latestDate] ?? latest.cum.today, "#aa762c", 1.4));
       } else if (follow && archive) {
@@ -81,7 +85,9 @@ globalThis.ETFMinuteHistory = (() => {
       } else {
         details = failed ? "历史归档暂不可用，稍后自动重试。" : "正在读取历史归档…";
       }
-      status.textContent = amount + details;
+      const compareNote = compareDate === date ? "对比日与交易日相同，两条曲线重合。" :
+        compareDate ? "对比日：" + compareDate + "。" : "";
+      status.textContent = amount + details + compareNote;
       chart.getDom().setAttribute("aria-label", "20 只 ETF 累计成交额。" + status.textContent);
       signal.hidden = true;
       if (base.mean) {
@@ -96,6 +102,7 @@ globalThis.ETFMinuteHistory = (() => {
       }
     }
 
+    compare.addEventListener("change", render);
     select.addEventListener("change", render);
     render();
     function updateArchive(data) {
@@ -103,11 +110,18 @@ globalThis.ETFMinuteHistory = (() => {
       if (archive && data.calendar.at(-1) < archive.calendar.at(-1)) throw new Error("分钟归档日期倒退");
       const selected = select.value;
       if (selected !== "latest" && !data.days[selected]) throw new Error("归档缺少所选交易日");
+      const compareDate = compare.value;
       archive = data;
       failed = false;
       const dates = archive.calendar;
       select.replaceChildren(new Option("跟随最新行情", "latest"));
-      for (const date of dates.slice().reverse()) select.add(new Option(date, date));
+      compare.replaceChildren(new Option("不对比", ""));
+      for (const date of dates.slice().reverse()) {
+        select.add(new Option(date, date));
+        compare.add(new Option(date, date));
+      }
+      compare.value = data.days[compareDate] ? compareDate : "";
+      compare.disabled = false;
       select.value = selected;
       select.disabled = false;
       range.textContent = "已归档 " + dates.length + " 个交易日 · " + dates[0] + " 至 " + dates.at(-1);
