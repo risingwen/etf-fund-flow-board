@@ -9,6 +9,7 @@ from unittest.mock import patch
 
 sys.path.insert(0,str(Path(__file__).resolve().parents[1]))
 import data_quality as q
+import update_funds as uf
 from refresh_all import transaction,freshness
 from update_funds import complete_sz_shares
 
@@ -41,6 +42,41 @@ class QualityTests(unittest.TestCase):
             self.assertEqual(source.call_args.args[1:],(days[1],days[1]))
         with patch('update_funds.szse_shares',return_value={}):
             with self.assertRaisesRegex(ValueError,'不填零'):complete_sz_shares(members,days)
+
+    def test_first_listing_enters_fund_archive_on_the_first_eligible_day(self):
+        cutoff, listing = '2026-11-30', '2026-12-01'
+        member = {'code': '562690', 'listed': listing, 'groups': ['养殖'], 'kind': '主题'}
+        with tempfile.TemporaryDirectory() as tmp, patch.object(uf, 'ROOT', Path(tmp)), \
+                patch.object(uf, 'PATH', Path(tmp) / 'funds.json'), \
+                patch.object(uf, 'universe', return_value={'562690': member}), \
+                patch.object(uf, 'complete_sz_shares', return_value={}), \
+                patch.object(uf, '_sse_one', return_value={str(code): (100,) for code in range(562500, 563000)}), \
+                patch.object(uf, 'nav_values', return_value={listing: 1.0}), \
+                patch.object(uf, 'tdx_daily') as source:
+            source.return_value = {day: (1, 100) for day in ['2026-11-26', '2026-11-27', cutoff]}
+            first = uf.update()
+            self.assertNotIn('562690', first['funds'])
+            source.return_value[listing] = (1, 100)
+            first_day = uf.update()['funds']['562690']['daily']
+            self.assertEqual([row['date'] for row in first_day], [listing])
+            self.assertIsNone(first_day[0]['flow'])
+
+    def test_future_directory_member_is_required_only_from_listing(self):
+        original = q.read
+        themes = original('themes.json')
+        cutoff = original('funds.json')['dates'][-1]
+        member = {'code': '562690', 'listed': '2026-12-01'}
+        themes['groups'][0]['members'].append(member)
+        with patch.object(q, 'read', side_effect=lambda n: themes if n == 'themes.json' else original(n)):
+            q.validate('funds')
+            member['listed'] = cutoff
+            with self.assertRaisesRegex(ValueError, '目录覆盖不一致'):
+                q.validate('funds')
+
+    def test_listed_fund_rejects_empty_duplicate_and_reversed_dates(self):
+        for change in (lambda rows: rows.clear(), lambda rows: rows.append(rows[-1]), lambda rows: rows.reverse()):
+            with self.subTest(change=change):
+                self.modified('funds.json', lambda x: change(x['funds']['510300']['daily']), lambda: q.validate('funds'))
 
     def test_missing_constituent_is_rejected(self):
         self.modified('funds.json',lambda x:x['funds'].pop('510300'),lambda:q.validate('funds'))

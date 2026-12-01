@@ -3,7 +3,7 @@ import hashlib
 import csv
 import json
 import math
-from datetime import datetime,timezone,timedelta
+from datetime import date,datetime,timezone,timedelta
 from pathlib import Path
 from corporate_actions import ACTIONS,share_factor,close_factor
 
@@ -121,10 +121,19 @@ def validate(name,previous=None,check_universe=True):
     elif name=='funds':
         dates(x['dates']);require(len(x['funds'])>=500,'逐券覆盖异常减少')
         require(x.get('actions')==ACTIONS,'份额事件未纳入复算')
-        with (ROOT/'reference/data/broad_members.csv').open(encoding='utf-8',newline='') as stream:expected_codes={r['code'] for r in csv.DictReader(stream)}
-        expected_codes.update(m['code'] for g in read('themes.json')['groups'] for m in g['members'])
-        if check_universe:require(set(x['funds'])==expected_codes,'逐券档案与宽基/主题目录覆盖不一致')
+        if check_universe:
+            with (ROOT/'reference/data/broad_members.csv').open(encoding='utf-8', newline='') as stream:
+                listings = {r['code']: r['listed'] for r in csv.DictReader(stream)}
+            for group in read('themes.json')['groups']:
+                for member in group['members']:
+                    listed = listings.setdefault(member['code'], member['listed'])
+                    require(listed == member['listed'], f"{member['code']} 目录上市日期不一致")
+            cutoff = date.fromisoformat(x['dates'][-1])
+            expected_codes = {code for code, listed in listings.items() if date.fromisoformat(listed) <= cutoff}
+            require(set(x['funds']) == expected_codes, '逐券档案与宽基/主题目录覆盖不一致')
         for code,f in x['funds'].items():
+            if check_universe:
+                require(f['listed'] == listings[code], f'{code} 逐券与目录上市日不符')
             rows=f['daily'];dates([r['date'] for r in rows])
             expected=[d for d in x['dates'] if d>=f['listed']]
             require([r['date'] for r in rows]==expected,f'{code} 日度覆盖不齐')

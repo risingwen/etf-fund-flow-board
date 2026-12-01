@@ -1,7 +1,7 @@
 """逐只 ETF 日度归档：交易所份额、单位净值、真实成交额和可复算的净申赎。"""
 import json
 from concurrent.futures import ThreadPoolExecutor
-from datetime import datetime,timedelta
+from datetime import date,datetime,timedelta
 
 from market_common import ROOT,SITE,read_json,save_json,stamp
 from update_daily import EAST_ASIA,nav_values,szse_shares,mkt
@@ -43,11 +43,14 @@ def universe():
 
 def update():
     old=read_json(PATH,{'funds':{},'dates':[]})
-    members=universe()
     end=(datetime.now(EAST_ASIA).date()-timedelta(days=1)).isoformat()
     calendar=sorted(tdx_daily('1.000001','2025-01-01',end))
     if not calendar or calendar[-1] < end and (datetime.fromisoformat(end)-datetime.fromisoformat(calendar[-1])).days>7:
         raise ValueError('交易日历尚未更新')
+    # 目录可能已含今天上市的 ETF，逐券数据只覆盖上一个已归档交易日。
+    cutoff = date.fromisoformat(calendar[-1])
+    members = {code: member for code, member in universe().items()
+               if date.fromisoformat(member['listed']) <= cutoff}
     new_codes=set(members)-set(old['funds'])
     target=calendar[-23:] if not old['dates'] or new_codes else calendar[max(0,calendar.index(old['dates'][-1])-2):]
     # 每次重算最近三日，覆盖披露修订；首次至少有 20 日排名及其前一日份额。
