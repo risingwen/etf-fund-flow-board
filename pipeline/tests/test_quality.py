@@ -1,9 +1,10 @@
 """损坏数据与网络故障注入：证明错误能在发布前被发现和回滚。"""
 import copy
+import csv
 import sys
 import tempfile
 import unittest
-from datetime import datetime
+from datetime import date, datetime, timedelta
 from pathlib import Path
 from unittest.mock import patch
 
@@ -62,14 +63,20 @@ class QualityTests(unittest.TestCase):
             self.assertIsNone(first_day[0]['flow'])
 
     def test_future_directory_member_is_required_only_from_listing(self):
-        original = q.read
-        themes = original('themes.json')
-        cutoff = original('funds.json')['dates'][-1]
-        member = {'code': '562690', 'listed': '2026-12-01'}
+        archive = q.read('funds.json')
+        cutoff = date.fromisoformat(archive['dates'][-1])
+        themes = copy.deepcopy(q.read('themes.json'))
+        with (q.ROOT / 'reference/data/broad_members.csv').open(encoding='utf-8', newline='') as stream:
+            used = {row['code'] for row in csv.DictReader(stream)}
+        used.update(archive['funds'])
+        used.update(row['code'] for group in themes['groups'] for row in group['members'])
+        code = next(str(value) for value in range(999999, 899999, -1) if str(value) not in used)
+        member = {'code': code, 'listed': (cutoff + timedelta(days=1)).isoformat()}
         themes['groups'][0]['members'].append(member)
-        with patch.object(q, 'read', side_effect=lambda n: themes if n == 'themes.json' else original(n)):
+        fixtures = {'site/funds.json': archive, 'themes.json': themes}
+        with patch.object(q, 'read', side_effect=fixtures.__getitem__):
             q.validate('funds')
-            member['listed'] = cutoff
+            member['listed'] = cutoff.isoformat()
             with self.assertRaisesRegex(ValueError, '目录覆盖不一致'):
                 q.validate('funds')
 
