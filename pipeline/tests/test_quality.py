@@ -53,14 +53,28 @@ class QualityTests(unittest.TestCase):
                 patch.object(uf, 'complete_sz_shares', return_value={}), \
                 patch.object(uf, '_sse_one', return_value={str(code): (100,) for code in range(562500, 563000)}), \
                 patch.object(uf, 'nav_values', return_value={listing: 1.0}), \
+                patch.object(uf, 'datetime', wraps=datetime) as clock, \
                 patch.object(uf, 'tdx_daily') as source:
+            # 北京时间 12 月 8 日计算出的截止日为 12 月 7 日；11 月 30 日正好落后 7 天。
+            clock.now.return_value = datetime(2026, 12, 8, 9, tzinfo=uf.EAST_ASIA)
             source.return_value = {day: (1, 100) for day in ['2026-11-26', '2026-11-27', cutoff]}
             first = uf.update()
+            self.assertEqual(first['dates'][-1], cutoff)
             self.assertNotIn('562690', first['funds'])
             source.return_value[listing] = (1, 100)
             first_day = uf.update()['funds']['562690']['daily']
             self.assertEqual([row['date'] for row in first_day], [listing])
             self.assertIsNone(first_day[0]['flow'])
+
+    def test_fund_calendar_eight_days_behind_cutoff_is_rejected(self):
+        with patch.object(uf, 'datetime', wraps=datetime) as clock, \
+                patch.object(uf, 'read_json', return_value={'funds': {}, 'dates': []}), \
+                patch.object(uf, 'tdx_daily', return_value={'2026-11-30': (1, 100)}) as source:
+            clock.now.return_value = datetime(2026, 12, 9, 9, tzinfo=uf.EAST_ASIA)
+            with self.assertRaisesRegex(ValueError, '交易日历尚未更新'):
+                uf.update()
+            clock.now.assert_called_once_with(uf.EAST_ASIA)
+            source.assert_called_once_with('1.000001', '2025-01-01', '2026-12-08')
 
     def test_future_directory_member_is_required_only_from_listing(self):
         archive = q.read('funds.json')
