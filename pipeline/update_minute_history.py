@@ -51,7 +51,7 @@ def tdx_curves(code, times, end, start=None):
     with TdxClient(host=host, timeout=12) as client:
         offset = 0
         while offset < 64000:
-            bars = client.bars.get(symbol, period="1m", start=offset, count=min(800, 64000 - offset), bar_time="end").bars
+            bars = client.bars.get(symbol, period="1m", start=offset, count=min(800, 64000 - offset), bar_time="start").bars
             if not bars:
                 break
             offset += len(bars)
