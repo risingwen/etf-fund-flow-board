@@ -13,15 +13,17 @@ ARCHIVE = DATA_FILE.with_name("minute-history.json")
 YI = 100_000_000
 
 
-def tencent_curves(code, times, end):
+def tencent_window(code, times, end):
     symbol = mkt(code) + code
     payload = request("https://web.ifzq.gtimg.cn/appstock/app/day/query",
                       {"code": symbol}, "https://gu.qq.com/")
     if payload["code"] != 0:
         raise ValueError(f"{symbol} 腾讯接口异常")
     curves = {}
+    observed = []
     for record in payload["data"][symbol]["data"]:
         day = datetime.strptime(record["date"], "%Y%m%d").date().isoformat()
+        observed.append(day)
         if day > end:
             continue
         points = {}
@@ -33,33 +35,56 @@ def tencent_curves(code, times, end):
             points[slot] = number(amount)
         if all(t in points for t in times):
             curves[day] = [points[t] for t in times]
-    return curves
+    return curves, min(observed, default=None)
 
 
-def tdx_curves(code, times, end):
+def tencent_curves(code, times, end):
+    return tencent_window(code, times, end)[0]
+
+
+def tdx_curves(code, times, end, start=None):
     from eltdx import TdxClient
 
     raw = {}
     symbol = mkt(code) + code
     host = environ.get("TDX_HOST", "119.29.19.242:7709")
     with TdxClient(host=host, timeout=12) as client:
-        for offset in range(0, 64000, 800):
-            bars = client.bars.get(symbol, period="1m", start=offset, count=800).bars
+        offset = 0
+        while offset < 64000:
+            bars = client.bars.get(symbol, period="1m", start=offset, count=min(800, 64000 - offset), bar_time="end").bars
+            if not bars:
+                break
+            offset += len(bars)
             for bar in bars:
                 day = bar.time.date().isoformat()
-                if day > end:
+                if day > end or (start and day < start):
                     continue
                 clock = bar.time.strftime("%H:%M")
                 points = raw.setdefault(day, {})
                 if clock in points or clock not in times:
                     raise ValueError(f"{code} {day} 分钟时间异常 {clock}")
                 points[clock] = number(bar.amount)
-            if len(bars) < 800:
+            if start and min(bar.time.date().isoformat() for bar in bars) < start:
                 break
         else:
             raise ValueError("分钟历史分页超过协议偏移范围")
     return {day: list(accumulate(points[t] for t in times)) for day, points in raw.items()
             if len(points) == len(times)}
+
+
+def incremental_curves(code, times, target, end):
+    curves, first_observed = tencent_window(code, times, end)
+    missing = [day for day in target if day not in curves]
+    if not missing:
+        return curves
+    if not curves or not first_observed or any(day >= first_observed for day in missing):
+        raise ValueError(f"{code} 腾讯窗口内缺少完整分钟或无法确认窗口")
+    prefix = retry(lambda: tdx_curves(code, times, missing[-1], start=missing[0]))
+    for day in missing:
+        if day not in prefix:
+            raise ValueError(f"{code} 通达信缺少 {day} 完整分钟")
+        curves[day] = prefix[day]
+    return curves
 
 
 def check_curve(values, times, context):
@@ -115,7 +140,9 @@ def main():
             return retry(lambda: tdx_curves(code, times, end))
     else:
         def fetch(code):
-            return tencent_curves(code, times, end)
+            if args.verify_latest:
+                return tencent_curves(code, times, end)
+            return incremental_curves(code, times, target, end)
 
     with ThreadPoolExecutor(max_workers=3) as pool:
         if not args.backfill:
