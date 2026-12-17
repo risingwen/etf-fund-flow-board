@@ -3,7 +3,7 @@ import sys
 import tempfile
 import unittest
 from contextlib import ExitStack
-from datetime import datetime
+from datetime import datetime, timedelta
 from types import SimpleNamespace
 from pathlib import Path
 from unittest.mock import MagicMock, patch
@@ -94,6 +94,9 @@ class TdxPaginationTests(unittest.TestCase):
         day = "2026-01-07"
         bars = [SimpleNamespace(time=datetime.fromisoformat(day + "T" + slot), amount=1)
                 for slot in times]
+        if alteration == "shifted":
+            for bar in bars:
+                bar.time += timedelta(minutes=1)
         if alteration == "missing":
             bars.pop(119)
         if alteration == "duplicate":
@@ -108,7 +111,7 @@ class TdxPaginationTests(unittest.TestCase):
         self.assertEqual([call.kwargs["start"] for call in getter.call_args_list], [0, len(pages[0])])
         for call in getter.call_args_list:
             self.assertEqual(call.kwargs["period"], "1m")
-            self.assertEqual(call.kwargs["bar_time"], "end")
+            self.assertEqual(call.kwargs["bar_time"], "start")
         return result
 
     def test_short_pages_complete_boundary_day(self):
@@ -120,3 +123,7 @@ class TdxPaginationTests(unittest.TestCase):
     def test_duplicate_across_pages_rejected(self):
         with self.assertRaisesRegex(ValueError, "分钟时间异常"):
             self.fetch("duplicate")
+
+    def test_shifted_session_rejected(self):
+        with self.assertRaisesRegex(ValueError, "分钟时间异常"):
+            self.fetch("shifted")
