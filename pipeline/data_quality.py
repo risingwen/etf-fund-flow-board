@@ -172,7 +172,16 @@ def cross_validate():
     board=read('data.js');broad=read('broad.js');archive=read('minute-history.json')
     for i,day in enumerate(board['daily']['dates']):
         if day>='2026-10-26' and day in archive['days']:
-            require(abs(board['daily']['amount'][i]-archive['days'][day][-1])<.03,f'{day} 日成交额与分钟收盘额不一致')
+            daily_amount = board['daily']['amount'][i]
+            minute_amount = archive['days'][day][-1]
+            difference = daily_amount - minute_amount
+            limit = 0.03  # 亿元
+            if not abs(difference) < limit:
+                raise ValueError(
+                    f'{day} 日成交额与分钟收盘额不一致。候选日度 {daily_amount} 亿元，'
+                    f'候选分钟收盘 {minute_amount} 亿元，日度减分钟 {difference:+.9f} 亿元。'
+                    f'要求绝对差严格小于 {limit} 亿元。两份汇总档未记录逐券原始金额及实际取数来源。'
+                )
     if not (SITE/'funds.json').exists():return
     validate('funds')
     f=read('funds.json'); rows={c:{r['date']:r for r in v['daily']} for c,v in f['funds'].items()}
