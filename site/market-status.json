@@ -1,1 +1,1 @@
-{"version":1,"checkedAt":"2026-12-22T09:54:51+08:00","modules":{"themes":{"ok":true,"error":null},"margin":{"ok":true,"error":null},"leverage":{"ok":true,"error":null}}}
+{"version":1,"checkedAt":"2026-12-22T17:08:22+08:00","modules":{"themes":{"ok":false,"error":"跨模块对账失败，相关数据整体回滚：2026-12-16 日成交额与分钟收盘额不一致"},"margin":{"ok":true,"error":null},"leverage":{"ok":true,"error":null}}}
