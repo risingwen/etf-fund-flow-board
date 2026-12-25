@@ -72,6 +72,18 @@ def warnings(name):
     return result
 
 
+def validate_related_or_restore(original, related, state, old, calendar, now):
+    try:q.cross_validate()
+    except Exception as error:
+        # 同一批新增目录、逐券与汇总须一起核对；不拿旧目录误拦新上市基金。
+        restore(original)
+        for name in related:
+            s=state[name];s.update(ok=False,failureType='validation',error='跨模块对账失败，相关数据整体回滚：'+str(error)[:400])
+            s['validation']=q.validate(name);s['latest']=q.latest(name);s['hashes']=q.hashes(name)
+            s.update(freshness(name,s['latest'],calendar,now));s['warnings']=warnings(name);s['lastSuccessAt']=old.get('modules',{}).get(name,{}).get('lastSuccessAt')
+        q.cross_validate()
+
+
 def main():
     parser=argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--modules',nargs='*',choices=COMMANDS,default=list(COMMANDS))
@@ -114,15 +126,7 @@ def main():
         state[name]={**status,'lastSuccessAt':status.get('lastSuccessAt',previous.get('lastSuccessAt')),
                      'latest':actual,**freshness(name,actual,calendar,now),
                      'warnings':warnings(name),'hashes':q.hashes(name)}
-    try:q.cross_validate()
-    except Exception as error:
-        # 同一批新增目录、逐券与汇总须一起核对；不拿旧目录误拦新上市基金。
-        restore(original)
-        for name in related:
-            s=state[name];s.update(ok=False,failureType='validation',error='跨模块对账失败，相关数据整体回滚：'+str(error)[:400])
-            s['validation']=q.validate(name);s['latest']=q.latest(name);s['hashes']=q.hashes(name)
-            s.update(freshness(name,s['latest'],calendar,now));s['warnings']=warnings(name);s['lastSuccessAt']=old.get('modules',{}).get(name,{}).get('lastSuccessAt')
-        q.cross_validate()
+    validate_related_or_restore(original, related, state, old, calendar, now)
     clean=not calendar_error and all(s['ok'] and (not s['lag'] or s['freshness']=='等待披露') for s in state.values())
     health={'version':1,'checkedAt':stamp(),'clean':clean,
             'calendar':{'dates':calendar,'checkedAt':calendar_at,'error':calendar_error},'modules':state,
