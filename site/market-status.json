@@ -1,1 +1,1 @@
-{"version":1,"checkedAt":"2026-12-25T21:52:03+08:00","modules":{"themes":{"ok":false,"error":"跨模块对账失败，相关数据整体回滚：2026-12-22 日成交额与分钟收盘额不一致。候选日度 947.45 亿元，候选分钟收盘 947.03495 亿元，日度减分钟 +0.415050000 亿元。要求绝对差严格小于 0.03 亿元。两份汇总档未记录逐券原始金额及实际取数来源。"},"margin":{"ok":true,"error":null},"leverage":{"ok":true,"error":null}}}
+{"version":1,"checkedAt":"2026-12-26T09:51:32+08:00","modules":{"themes":{"ok":true,"error":null},"margin":{"ok":true,"error":null},"leverage":{"ok":true,"error":null}}}
