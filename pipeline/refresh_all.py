@@ -6,6 +6,7 @@ import subprocess
 import sys
 from datetime import datetime,timedelta
 
+import turnover_trace
 import data_quality as q
 from market_common import save_json,stamp
 from public_quotes import tdx_daily
@@ -72,11 +73,15 @@ def warnings(name):
     return result
 
 
-def validate_related_or_restore(original, related, state, old, calendar, now):
+def validate_related_or_restore(original, related, state, old, calendar, now, traces=None):
     try:q.cross_validate()
     except Exception as error:
         # 同一批新增目录、逐券与汇总须一起核对；不拿旧目录误拦新上市基金。
         restore(original)
+        try:
+            turnover_trace.report(error, traces or {})
+        except Exception:
+            print('逐券诊断不可用，候选文件已回滚')
         for name in related:
             s=state[name];s.update(ok=False,failureType='validation',error='跨模块对账失败，相关数据整体回滚：'+str(error)[:400])
             s['validation']=q.validate(name);s['latest']=q.latest(name);s['hashes']=q.hashes(name)
@@ -103,6 +108,7 @@ def main():
     related=['daily','broad','minute','themes','funds']
     original=snapshot([p for n in related for p in q.MODULES[n]])
     state={}
+    traces={}
     for name,scripts in COMMANDS.items():
         previous=old.get('modules',{}).get(name,{})
         if name in args.modules:
@@ -110,8 +116,10 @@ def main():
             def collect():
                 for script in scripts:
                     run=subprocess.run([sys.executable,str(q.ROOT/'pipeline'/script)],cwd=q.ROOT,
+                                       env={**os.environ, "ETF_TRACE_DAILY": "1"} if name=="daily" else None,
                                        capture_output=True,text=True,encoding='utf-8',errors='replace',timeout=1500)
-                    print(run.stdout[-5000:],flush=True)
+                    output = turnover_trace.separate_output(run.stdout, traces) if name=="daily" else run.stdout[-5000:]
+                    print(output,flush=True)
                     if run.returncode:raise RuntimeError(script+'：'+(run.stderr or run.stdout).strip().splitlines()[-1][-550:])
             status=transaction(name,collect,check_cross=False,calendar=calendar)
             status['checkedAt']=stamp()
@@ -126,7 +134,8 @@ def main():
         state[name]={**status,'lastSuccessAt':status.get('lastSuccessAt',previous.get('lastSuccessAt')),
                      'latest':actual,**freshness(name,actual,calendar,now),
                      'warnings':warnings(name),'hashes':q.hashes(name)}
-    validate_related_or_restore(original, related, state, old, calendar, now)
+    validate_related_or_restore(original, related, state, old, calendar, now,
+                                traces if state["daily"]["ok"] else {})
     clean=not calendar_error and all(s['ok'] and (not s['lag'] or s['freshness']=='等待披露') for s in state.values())
     health={'version':1,'checkedAt':stamp(),'clean':clean,
             'calendar':{'dates':calendar,'checkedAt':calendar_at,'error':calendar_error},'modules':state,

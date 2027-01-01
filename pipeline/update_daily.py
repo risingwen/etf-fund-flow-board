@@ -2,6 +2,7 @@
 import io
 import json
 import math
+import turnover_trace
 import time
 from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime, timedelta, timezone
@@ -35,29 +36,50 @@ def number(value):
     return value
 
 
-def kline(secid, start, end):
+def kline(secid, start, end, sources=None):
+    code = secid.split(".")[1]
     params = {
         "secid": secid, "klt": 101, "fqt": 0, "beg": start.replace("-", ""),
         "end": end.replace("-", ""), "fields1": "f1,f2,f3,f4,f5,f6",
         "fields2": "f51,f52,f53,f54,f55,f56,f57",
     }
+    fallback_reason = "请求失败"
     try:
         response = requests.get('https://push2his.eastmoney.com/api/qt/stock/kline/get',
                                 params=params,headers={**UA,'Referer':'https://quote.eastmoney.com/'},timeout=(5,10))
         response.raise_for_status()
+        fallback_reason = "响应解析失败"
         payload = response.json()
         if not payload.get('data'):
+            fallback_reason = '空对象'
             raise ValueError('日线源返回空对象')
     except (requests.RequestException, ValueError):
         from public_quotes import tdx_daily
-        return tdx_daily(secid,start,end)
+        try:
+            result = tdx_daily(secid,start,end)
+        except Exception:
+            if sources is not None:
+                print(f'{code} {start} 至 {end} 东财回退后通达信请求失败')
+            raise
+        if sources is not None:
+            sources[code] = ('通达信', fallback_reason)
+        return result
     data = payload["data"]
     if data["code"] != secid.split(".")[1]:
+        if sources is not None:
+            print(f'{code} {start} 至 {end} 东财代码不匹配，拒收')
         raise ValueError(f"{secid} 行情代码不匹配")
     result = {}
-    for row in data["klines"]:
-        day, _, close, _, _, _, amount = row.split(",")
-        result[day] = (number(close), number(amount))
+    try:
+        for row in data["klines"]:
+            day, _, close, _, _, _, amount = row.split(",")
+            result[day] = (number(close), number(amount))
+    except (KeyError, TypeError, ValueError, AttributeError):
+        if sources is not None:
+            print(f'{code} {start} 至 {end} 东财日线行无效，拒收')
+        raise
+    if sources is not None:
+        sources[code] = ('东财', '直接采用')
     return result
 
 
@@ -121,9 +143,11 @@ def update(board, end):
     if len(basket) != len(set(basket)) or not basket:
         raise ValueError("无效的 ETF 篮子")
 
+    sources = {}
+
     def fund(code):
         market_id = "1" if mkt(code) == "sh" else "0"
-        return code, (kline(f"{market_id}.{code}", start, end), nav_values(code, start, end))
+        return code, (kline(f"{market_id}.{code}", start, end, sources), nav_values(code, start, end))
 
     with ThreadPoolExecutor(max_workers=3) as pool:
         funds = dict(pool.map(fund, basket))
@@ -139,6 +163,10 @@ def update(board, end):
                    if day not in prices or not navs.get(day) or (day, code) not in shares
                    or (prev, code) not in shares]
         if missing:
+            for code in missing:
+                if day not in funds[code][0]:
+                    source, outcome = sources[code]
+                    print(f"{day} {code} {source}（{outcome}）请求范围 {start} 至 {end} 日线缺日")
             print(f"{day} 等待完整披露，缺 {', '.join(missing)}")
             if (datetime.fromisoformat(end) - datetime.fromisoformat(day)).days >= 5:
                 raise ValueError(f"{day} 长期缺失，须检查上游数据")
@@ -146,6 +174,7 @@ def update(board, end):
         amount = round(sum(prices[day][1] for prices, _ in funds.values()) / 1e8, 2)
         flow = round(sum((shares[day, c] - shares[prev, c]*share_factor(c,day)) * navs[day]
                          for c, (_, navs) in funds.items()) / 1e8, 2)
+        turnover_trace.candidate(day, start, end, funds, sources, amount)
         row = {"date": day, "amount": amount, "netflow": flow}
         for key, value in (("dates", day), ("amount", amount), ("netflow", flow),
                            ("idx", index[day][0]), ("nfCov", len(basket)), ("amtCov", len(basket))):
